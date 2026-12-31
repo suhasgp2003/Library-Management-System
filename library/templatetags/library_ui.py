@@ -20,6 +20,8 @@ def library_page_label(route, is_librarian=False):
         'return_book': 'Return a book', 'about': 'About the library',
         'contact': 'Get in touch', 'login': 'Sign in', 'register': 'Join the library',
         'password_change': 'Account settings', 'password_change_done': 'Account settings',
+        'password_reset': 'Reset password', 'password_reset_done': 'Reset password',
+        'password_reset_confirm': 'Reset password', 'password_reset_complete': 'Reset password',
     }
     return labels.get(route, 'Your library')
 

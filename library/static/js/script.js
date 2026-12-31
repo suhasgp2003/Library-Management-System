@@ -46,9 +46,10 @@
     });
     document.querySelector('#contact-form')?.addEventListener('submit', event => {
         event.preventDefault();
+        const email = event.currentTarget.dataset.email;
         const form = new FormData(event.currentTarget);
         const body = `${form.get('body')}\n\nFrom: ${form.get('name')}\nReply to: ${form.get('email')}`;
-        window.location.href = `mailto:library@2456.com?subject=${encodeURIComponent('Library enquiry')}&body=${encodeURIComponent(body)}`;
-        document.querySelector('#contact-status').textContent = 'Email draft requested. If no email app opens, contact library@2456.com directly.';
+        window.location.href = `mailto:${email}?subject=${encodeURIComponent('Library enquiry')}&body=${encodeURIComponent(body)}`;
+        document.querySelector('#contact-status').textContent = `Email draft requested. If no email app opens, contact ${email} directly.`;
     });
 })();

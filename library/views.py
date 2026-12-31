@@ -1,3 +1,4 @@
+from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth import login
 from django.contrib.auth.decorators import login_required
@@ -32,7 +33,7 @@ def about(request):
     return render(request, 'about.html')
 
 def contact(request):
-    return render(request, 'contact.html')
+    return render(request, 'contact.html', {'contact_email': settings.LIBRARY_CONTACT_EMAIL, 'contact_phone': settings.LIBRARY_CONTACT_PHONE})
 
 def books(request):
     queryset = Book.objects.with_availability()
@@ -178,7 +179,7 @@ def student_edit(request, student_id=None):
         student = get_object_or_404(Student.objects.select_for_update(), pk=student_id) if student_id else Student()
         form = StudentForm(request.POST or None, instance=student)
         if request.method == 'POST' and form.is_valid():
-            form.save()
+            services.sync_login_email(form.save())
             messages.success(request, 'Reader saved.')
             return redirect('students')
     return render(request, 'manage_form.html', {'form': form, 'heading': 'Edit reader' if student_id else 'Add a reader', 'submit_label': 'Save reader'})

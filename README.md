@@ -9,7 +9,7 @@ returning it, and allocating it to the next reader in a reservation queue.
 
 ## Features
 
-- Librarian/student roles, login, student registration, password change and logout.
+- Librarian/student roles, login, student registration, password change/reset and logout.
 - Public book catalogue; private reader directory and personal student history.
 - Book and reader create/edit/archive/restore forms with input validation.
 - Selected-reader issuing, separate due and actual-return dates, borrowing limits.

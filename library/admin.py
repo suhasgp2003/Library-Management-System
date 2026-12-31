@@ -1,6 +1,6 @@
 from django.contrib import admin
 from django.db import transaction
-from .services import refresh_reservations
+from .services import refresh_reservations, sync_login_email
 from .forms import BookForm, StudentForm
 from .models import Book, IssueBook, ReminderLog, Reservation, Student
 
@@ -33,6 +33,10 @@ class StudentAdmin(admin.ModelAdmin):
     search_fields = ['student_name', 'usn', 'email']
     list_filter = ['department', 'is_archived']
     readonly_fields = ['is_archived']
+
+    def save_model(self, request, obj, form, change):
+        super().save_model(request, obj, form, change)
+        sync_login_email(obj)
 
     def has_delete_permission(self, request, obj=None):
         return False

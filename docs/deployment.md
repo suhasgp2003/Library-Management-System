@@ -50,12 +50,13 @@ If migrating the old SQLite data to a new empty MySQL database, upload the backu
 privately and run `python manage.py import_legacy_sqlite --source /private/backup.sqlite3`
 before using the new application. No original database files are in new commits.
 
-## Reminder delivery
+## Email delivery
 
 Configure `EMAIL_BACKEND=django.core.mail.backends.smtp.EmailBackend`, `EMAIL_HOST`,
 `EMAIL_PORT`, `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD`, `EMAIL_USE_TLS`, and
-`DEFAULT_FROM_EMAIL` for your provider. Without SMTP configuration, reminders use
-the console backend and are not delivered to inboxes.
+`DEFAULT_FROM_EMAIL` for your provider. Without SMTP configuration, reminders and
+password-reset links use the console backend and are not delivered to inboxes.
+Set `LIBRARY_CONTACT_EMAIL` and `LIBRARY_CONTACT_PHONE` to show them on the contact page.
 
 Verify `python manage.py send_reminders --dry-run`, then schedule
 `python manage.py send_reminders` daily using the deployment provider's scheduler.

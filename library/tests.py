@@ -1,6 +1,7 @@
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, timedelta
 from io import StringIO
+import re
 from threading import Barrier
 from unittest.mock import patch
 
@@ -17,6 +18,7 @@ from django.utils import timezone
 from . import services
 from .forms import BookForm
 from .models import Book, IssueBook, ReminderLog, Reservation, Student
+from .validators import validate_isbn
 
 
 def make_book(**overrides):
@@ -158,6 +160,65 @@ class LibraryWorkflowTests(TestCase):
         form = BookForm(values, instance=Book.objects.get(pk=self.book.pk))
         self.assertTrue(form.is_valid(), form.errors)
         self.assertEqual(form.instance.available_copies, 3)
+
+    def test_isbn_rejects_unicode_digits_without_crashing(self):
+        for value in ['978015678733²', '01567873³8', '٩٧٨٠١٥٦٧٨٧٣٣٨']:
+            with self.subTest(value=value), self.assertRaises(ValidationError):
+                validate_isbn(value)
+        validate_isbn('978-0-156-78733-8')
+        validate_isbn('0-8044-2957-X')
+
+    def test_password_reset_works_once_through_emailed_link(self):
+        self.assertContains(self.client.get(reverse('login')), reverse('password_reset'))
+        self.assertContains(self.client.get(reverse('password_reset')), 'id="theme-toggle"')
+        get_user_model().objects.filter(pk=self.user1.pk).update(email=self.reader1.email)
+        response = self.client.post(reverse('password_reset'), {'email': self.reader1.email})
+        self.assertRedirects(response, reverse('password_reset_done'))
+        self.assertEqual(mail.outbox[0].to, [self.reader1.email])
+        link = re.search(r'http://testserver(/\S+)', mail.outbox[0].body).group(1)
+        response = self.client.get(link, follow=True)
+        self.assertContains(response, 'Choose a new password')
+        password = 'BrandNewReader!2027'
+        response = self.client.post(response.request['PATH_INFO'], {'new_password1': password, 'new_password2': password}, follow=True)
+        self.assertContains(response, 'Password updated')
+        self.assertTrue(self.client.login(username='reader1', password=password))
+        self.assertContains(Client().get(link, follow=True), 'This reset link no longer works')
+
+    def test_password_reset_does_not_reveal_unknown_addresses(self):
+        response = self.client.post(reverse('password_reset'), {'email': 'nobody@example.com'})
+        self.assertRedirects(response, reverse('password_reset_done'))
+        self.assertEqual(mail.outbox, [])
+
+    def test_editing_reader_updates_login_email_but_not_for_staff(self):
+        self.as_staff()
+        values = {'student_name': 'Reader 1', 'usn': 'TEST1', 'email': 'changed@example.com', 'phone_number': '0000000000', 'department': 'Literature', 'semester': 2, 'user': self.user1.pk}
+        self.assertRedirects(self.client.post(reverse('student_edit', args=[self.reader1.pk]), values), reverse('students'))
+        self.user1.refresh_from_db()
+        self.assertEqual(self.user1.email, 'changed@example.com')
+        self.user1.is_staff = True
+        self.user1.save()
+        self.reader1.refresh_from_db()
+        self.reader1.email = 'takeover@example.com'
+        services.sync_login_email(self.reader1)
+        self.user1.refresh_from_db()
+        self.assertEqual(self.user1.email, 'changed@example.com')
+
+    def test_password_change_confirmation_uses_library_theme(self):
+        self.client.force_login(self.user1)
+        self.assertContains(self.client.get(reverse('password_change_done')), 'id="theme-toggle"')
+
+    @override_settings(LIBRARY_CONTACT_EMAIL='', LIBRARY_CONTACT_PHONE='')
+    def test_contact_page_hides_unset_details(self):
+        response = self.client.get(reverse('contact'))
+        self.assertNotContains(response, 'mailto:')
+        self.assertNotContains(response, 'tel:')
+        self.assertContains(response, 'Visit the library desk')
+
+    @override_settings(LIBRARY_CONTACT_EMAIL='desk@example.com', LIBRARY_CONTACT_PHONE='+91 80 1234 5678')
+    def test_contact_page_shows_configured_details(self):
+        response = self.client.get(reverse('contact'))
+        self.assertContains(response, 'data-email="desk@example.com"')
+        self.assertContains(response, 'href="tel:+918012345678"')
 
     def test_edit_book_recalculates_inventory(self):
         self.as_staff()

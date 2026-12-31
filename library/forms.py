@@ -2,7 +2,7 @@ from datetime import timedelta
 from django import forms
 from django.conf import settings
 from django.contrib.auth import get_user_model
-from django.contrib.auth.forms import UserCreationForm
+from django.contrib.auth.forms import PasswordResetForm, SetPasswordForm, UserCreationForm
 from django.core.validators import MaxValueValidator, MinValueValidator, RegexValidator
 from django.db.models import Q
 from django.utils import timezone
@@ -66,6 +66,12 @@ class RegistrationForm(StyledFormMixin, UserCreationForm):
         if Student.objects.filter(usn=usn).exists():
             raise forms.ValidationError('This USN is already registered. Ask the librarian to link your existing reader record.')
         return usn
+
+class AccountPasswordResetForm(StyledFormMixin, PasswordResetForm):
+    pass
+
+class AccountSetPasswordForm(StyledFormMixin, SetPasswordForm):
+    pass
 
 class IssueForm(StyledFormMixin, forms.Form):
     student = forms.ModelChoiceField(queryset=Student.objects.none(), label='Reader')

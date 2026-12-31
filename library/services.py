@@ -6,6 +6,13 @@ from django.db import transaction
 from django.utils import timezone
 from .models import Book, IssueBook, Reservation, Student
 
+def sync_login_email(student):
+    """Password resets use the login's email, so keep it equal to the reader record."""
+    user = student.user
+    if user and not user.is_staff and user.email != student.email:
+        user.email = student.email
+        user.save(update_fields=['email'])
+
 def refresh_reservations(book):
     """Caller must hold the book lock. Allocate available copies in queue order."""
     now = timezone.now()

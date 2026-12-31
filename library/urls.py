@@ -1,6 +1,7 @@
 from django.contrib.auth import views as auth_views
 from django.urls import path
 from . import views
+from .forms import AccountPasswordResetForm, AccountSetPasswordForm
 
 urlpatterns = [
     path('', views.home, name='home'),
@@ -10,7 +11,27 @@ urlpatterns = [
     path('accounts/logout/', auth_views.LogoutView.as_view(), name='logout'),
     path('accounts/register/', views.register, name='register'),
     path('accounts/password-change/', auth_views.PasswordChangeView.as_view(template_name='registration/password_change.html'), name='password_change'),
-    path('accounts/password-change/done/', auth_views.PasswordChangeDoneView.as_view(template_name='registration/password_change_done.html'), name='password_change_done'),
+    path('accounts/password-change/done/', auth_views.PasswordChangeDoneView.as_view(template_name='registration/account_password_updated.html'), name='password_change_done'),
+    path('accounts/password-reset/', auth_views.PasswordResetView.as_view(
+        template_name='manage_form.html',
+        form_class=AccountPasswordResetForm,
+        email_template_name='registration/account_reset_email.txt',
+        subject_template_name='registration/account_reset_subject.txt',
+        extra_context={'heading': 'Reset your password', 'description': 'Enter the email address on your library account.', 'submit_label': 'Send reset link'},
+    ), name='password_reset'),
+    path('accounts/password-reset/sent/', auth_views.PasswordResetDoneView.as_view(
+        template_name='registration/account_reset_message.html',
+        extra_context={'heading': 'Check your email', 'description': 'If an account uses that address, a reset link is on its way. Check your spam folder, or ask the librarian for help.', 'link_name': 'login', 'link_label': 'Back to sign in'},
+    ), name='password_reset_done'),
+    path('accounts/password-reset/<uidb64>/<token>/', auth_views.PasswordResetConfirmView.as_view(
+        template_name='registration/account_reset_confirm.html',
+        form_class=AccountSetPasswordForm,
+        extra_context={'heading': 'Choose a new password', 'submit_label': 'Save new password'},
+    ), name='password_reset_confirm'),
+    path('accounts/password-reset/complete/', auth_views.PasswordResetCompleteView.as_view(
+        template_name='registration/account_reset_message.html',
+        extra_context={'heading': 'Password updated', 'description': 'You can now sign in with your new password.', 'link_name': 'login', 'link_label': 'Sign in'},
+    ), name='password_reset_complete'),
     path('books/', views.books, name='books'),
     path('books/add/', views.book_edit, name='book_add'),
     path('books/<int:book_id>/edit/', views.book_edit, name='book_edit'),
