@@ -12,6 +12,7 @@ returning it, and allocating it to the next reader in a reservation queue.
 - Librarian/student roles, login, student registration, password change/reset and logout.
 - Public book catalogue; private reader directory and personal student history.
 - Book and reader create/edit/archive/restore forms with input validation.
+- One record per ISBN, enforced by the database; ISBN-10 is stored as ISBN-13.
 - ISBN autofill of title, author, publisher and date from the Open Library API.
 - Selected-reader issuing, separate due and actual-return dates, borrowing limits.
 - Atomic circulation with MySQL row locks, duplicate-return protection and stock checks.

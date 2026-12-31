@@ -22,7 +22,12 @@ class BookForm(StyledFormMixin, forms.ModelForm):
         widgets = {'published_date': forms.DateInput(attrs={'type': 'date'})}
 
     def clean_isbn_number(self):
-        return normalise_isbn(self.cleaned_data['isbn_number'])
+        isbn = normalise_isbn(self.cleaned_data['isbn_number'])
+        existing = Book.objects.filter(isbn_number=isbn).exclude(pk=self.instance.pk).first()
+        if existing:
+            advice = 'It is archived, so restore it instead.' if existing.is_archived else 'To add copies, edit that book and increase its quantity.'
+            raise forms.ValidationError(f'“{existing.title}” already uses this ISBN. {advice}')
+        return isbn
 
     def clean_quantity(self):
         quantity = self.cleaned_data['quantity']

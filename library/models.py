@@ -14,7 +14,7 @@ class Book(models.Model):
     objects = BookQuerySet.as_manager()
     title = models.CharField(max_length=100)
     author = models.CharField(max_length=100)
-    isbn_number = models.CharField(max_length=25, validators=[validate_isbn])
+    isbn_number = models.CharField(max_length=25, unique=True, validators=[validate_isbn], error_messages={'unique': 'Another book already uses this ISBN.'})
     category = models.CharField(max_length=50, db_index=True)
     publisher = models.CharField(max_length=100)
     price = models.DecimalField(max_digits=10, decimal_places=2, validators=[MinValueValidator(0)])

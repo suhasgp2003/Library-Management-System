@@ -1,16 +1,20 @@
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, timedelta
+from importlib import import_module
 from io import StringIO
+from itertools import count
 import json
 import re
 from threading import Barrier
+from types import SimpleNamespace
 from unittest.mock import patch
 
+from django.apps import apps
 from django.contrib.auth import get_user_model
 from django.core import mail
 from django.core.exceptions import ValidationError
 from django.core.management import call_command
-from django.db import IntegrityError, close_old_connections, transaction
+from django.db import IntegrityError, close_old_connections, connection, transaction
 from django.db.models.deletion import ProtectedError
 from django.test import Client, TestCase, TransactionTestCase, override_settings, skipUnlessDBFeature
 from django.urls import reverse
@@ -21,11 +25,19 @@ from requests import ConnectionError as RequestsConnectionError, Response
 from . import openlibrary, services
 from .forms import BookForm
 from .models import Book, IssueBook, ReminderLog, Reservation, Student
-from .validators import validate_isbn
+from .validators import normalise_isbn, validate_isbn
 
+
+isbn_numbers = count(1)
+
+def next_isbn():
+    """A valid, unused ISBN-13, because every book needs its own."""
+    first_twelve = f'979{next(isbn_numbers):09d}'
+    total = sum(int(char) * (1 if index % 2 == 0 else 3) for index, char in enumerate(first_twelve))
+    return f'{first_twelve}{-total % 10}'
 
 def make_book(**overrides):
-    values = dict(title='A Room of One’s Own', author='Virginia Woolf', isbn_number='9780156787338', category='Essays', publisher='Harcourt', price='100.00', quantity=3, available_copies=3, published_date=date(1929, 10, 24))
+    values = dict(title='A Room of One’s Own', author='Virginia Woolf', isbn_number=next_isbn(), category='Essays', publisher='Harcourt', price='100.00', quantity=3, available_copies=3, published_date=date(1929, 10, 24))
     values.update(overrides)
     return Book.objects.create(**values)
 
@@ -42,7 +54,7 @@ class LibraryWorkflowTests(TestCase):
         cls.user2 = User.objects.create_user('reader2', password='TestPassword!2026')
         cls.reader1 = make_student(1, cls.user1)
         cls.reader2 = make_student(2, cls.user2)
-        cls.book = make_book()
+        cls.book = make_book(isbn_number='9780156787338')
         cls.loan = services.issue_to_reader(cls.book.pk, cls.reader1.pk, timezone.localdate() + timedelta(days=14))
 
     def as_staff(self):
@@ -170,6 +182,54 @@ class LibraryWorkflowTests(TestCase):
                 validate_isbn(value)
         validate_isbn('978-0-156-78733-8')
         validate_isbn('0-8044-2957-X')
+
+    def book_values(self, **overrides):
+        return {'title': 'New book', 'author': 'Author', 'isbn_number': next_isbn(), 'category': 'Essays', 'publisher': 'Publisher', 'price': '10.00', 'quantity': 1, 'published_date': '2020-01-01', **overrides}
+
+    def test_isbn10_and_isbn13_share_one_stored_form(self):
+        self.assertEqual(normalise_isbn('0-13-235088-2'), '9780132350884')
+        self.assertEqual(normalise_isbn('0-8044-2957-X'), '9780804429573')
+        self.assertEqual(normalise_isbn('978-0-13-235088-4'), '9780132350884')
+        self.assertEqual(normalise_isbn('0132350883'), '0132350883')
+
+    def test_duplicate_isbn_is_rejected_in_every_format(self):
+        self.as_staff()
+        for isbn in ['9780156787338', '978-0-15-678733-8', '0156787334', '0-15-678733-4']:
+            with self.subTest(isbn=isbn):
+                response = self.client.post(reverse('book_add'), self.book_values(isbn_number=isbn))
+                self.assertContains(response, f'“{self.book.title}” already uses this ISBN. To add copies')
+        self.assertEqual(Book.objects.count(), 1)
+        Book.objects.filter(pk=self.book.pk).update(is_archived=True)
+        self.assertContains(self.client.post(reverse('book_add'), self.book_values(isbn_number='9780156787338')), 'restore it instead')
+        self.assertRedirects(self.client.post(reverse('book_add'), self.book_values(isbn_number='0132350882')), reverse('books'))
+        self.assertTrue(Book.objects.filter(isbn_number='9780132350884').exists())
+
+    def test_duplicate_isbn_is_blocked_by_database_and_race_is_reported(self):
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            make_book(isbn_number=self.book.isbn_number)
+        self.as_staff()
+        with patch.object(BookForm, 'clean_isbn_number', lambda form: form.cleaned_data['isbn_number']), patch.object(BookForm, 'validate_unique'):
+            response = self.client.post(reverse('book_add'), self.book_values(isbn_number=self.book.isbn_number))
+        self.assertContains(response, 'Another book with this ISBN was just added.')
+        self.assertEqual(Book.objects.count(), 1)
+
+    def test_catalogue_search_accepts_any_isbn_format(self):
+        make_book(title='Unrelated')
+        for query in ['9780156787338', '978-0-15-678733-8', '0156787334']:
+            with self.subTest(query=query):
+                self.assertEqual([book.pk for book in self.client.get(reverse('books'), {'q': query}).context['books']], [self.book.pk])
+        self.assertEqual(len(self.client.get(reverse('books'), {'q': '-'}).context['books']), 0)
+
+    def test_isbn_migration_converts_old_values_and_refuses_duplicates(self):
+        migrate_isbns = import_module('library.migrations.0005_unique_book_isbn').normalise_isbns
+        editor = SimpleNamespace(connection=connection)
+        old = make_book(isbn_number='0-13-235088-2')
+        migrate_isbns(apps, editor)
+        old.refresh_from_db()
+        self.assertEqual(old.isbn_number, '9780132350884')
+        make_book(isbn_number='0132350882')
+        with self.assertRaisesMessage(RuntimeError, 'Several books share an ISBN'):
+            migrate_isbns(apps, editor)
 
     def isbn_response(self, payload, status=200):
         response = Response()

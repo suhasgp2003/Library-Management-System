@@ -7,6 +7,7 @@ from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 from library.models import Book, IssueBook, Student
+from library.validators import normalise_isbn
 
 class Command(BaseCommand):
     help = 'Import books, readers and loans from a legacy SQLite file into empty MySQL tables.'
@@ -30,6 +31,13 @@ class Command(BaseCommand):
             source.close()
         except sqlite3.Error as error:
             raise CommandError(f'Cannot read the source library: {error}') from error
+        titles = {}
+        for old in books:
+            old['isbn_number'] = normalise_isbn(old['isbn_number'])
+            titles.setdefault(old['isbn_number'], []).append(old['title'])
+        shared = [f'{isbn} ({", ".join(names)})' for isbn, names in titles.items() if len(names) > 1]
+        if shared:
+            raise CommandError(f'Several source books share an ISBN. Correct a copy of the source first: {"; ".join(shared)}')
         active = {}
         for loan in loans:
             if not loan['returned_status']:

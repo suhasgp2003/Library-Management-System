@@ -43,7 +43,7 @@ def books(request):
         queryset = queryset.filter(is_archived=False)
     query = request.GET.get('q', '').strip()
     if query:
-        queryset = queryset.filter(Q(title__icontains=query) | Q(author__icontains=query) | Q(category__icontains=query) | Q(isbn_number__icontains=query))
+        queryset = queryset.filter(Q(title__icontains=query) | Q(author__icontains=query) | Q(category__icontains=query) | Q(isbn_number__icontains=normalise_isbn(query) or query))
     if request.GET.get('category'):
         queryset = queryset.filter(category=request.GET['category'])
     availability = request.GET.get('availability')
@@ -184,10 +184,18 @@ def book_edit(request, book_id=None):
             if book.pk and form.cleaned_data['quantity'] < Reservation.objects.filter(book=book, status='ready').count() + IssueBook.objects.filter(book=book, returned_status=False).count():
                 form.add_error('quantity', 'Copies are held for ready reservations. Cancel those holds before reducing stock.')
             else:
-                form.save()
-                services.refresh_reservations(book)
-                messages.success(request, 'Book saved. Available copies were calculated from active loans.')
-                return redirect('books')
+                try:
+                    with transaction.atomic():
+                        form.save()
+                except IntegrityError:
+                    # Another librarian may have saved this ISBN after the form checked it.
+                    if not Book.objects.filter(isbn_number=form.cleaned_data['isbn_number']).exclude(pk=book_id).exists():
+                        raise
+                    form.add_error('isbn_number', 'Another book with this ISBN was just added.')
+                else:
+                    services.refresh_reservations(book)
+                    messages.success(request, 'Book saved. Available copies were calculated from active loans.')
+                    return redirect('books')
     return render(request, 'manage_form.html', {'form': form, 'heading': 'Edit book' if book_id else 'Add a book', 'submit_label': 'Save book', 'isbn_autofill': True})
 
 @librarian_required
