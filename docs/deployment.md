@@ -52,9 +52,15 @@ before using the new application. No original database files are in new commits.
 
 ## Email delivery
 
-Configure `EMAIL_BACKEND=django.core.mail.backends.smtp.EmailBackend`, `EMAIL_HOST`,
+Password resets and reminders can use Resend, which works over HTTPS on hosts that
+block SMTP (including Railway's Free, Trial and Hobby plans). Set `RESEND_API_KEY`
+and a `DEFAULT_FROM_EMAIL` on a domain verified in Resend, and leave `EMAIL_BACKEND`
+unset. Resend's test sender, `onboarding@resend.dev`, only delivers to your own
+Resend account address. Failed sends are written to the application log.
+
+To use SMTP instead, configure `EMAIL_BACKEND=django.core.mail.backends.smtp.EmailBackend`, `EMAIL_HOST`,
 `EMAIL_PORT`, `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD`, `EMAIL_USE_TLS`, and
-`DEFAULT_FROM_EMAIL` for your provider. Without SMTP configuration, reminders and
+`DEFAULT_FROM_EMAIL` for your provider. Without either configuration, reminders and
 password-reset links use the console backend and are not delivered to inboxes.
 Set `LIBRARY_CONTACT_EMAIL` and `LIBRARY_CONTACT_PHONE` to show them on the contact page.
 

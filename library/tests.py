@@ -1,6 +1,7 @@
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, timedelta
 from io import StringIO
+import json
 import re
 from threading import Barrier
 from unittest.mock import patch
@@ -14,6 +15,7 @@ from django.db.models.deletion import ProtectedError
 from django.test import Client, TestCase, TransactionTestCase, override_settings, skipUnlessDBFeature
 from django.urls import reverse
 from django.utils import timezone
+from requests import ConnectionError as RequestsConnectionError, Response
 
 from . import services
 from .forms import BookForm
@@ -183,6 +185,32 @@ class LibraryWorkflowTests(TestCase):
         self.assertContains(response, 'Password updated')
         self.assertTrue(self.client.login(username='reader1', password=password))
         self.assertContains(Client().get(link, follow=True), 'This reset link no longer works')
+
+    @override_settings(EMAIL_BACKEND='anymail.backends.resend.EmailBackend', ANYMAIL={'RESEND_API_KEY': 'test-key'}, DEFAULT_FROM_EMAIL='desk@example.com')
+    def test_password_reset_is_sent_through_resend(self):
+        get_user_model().objects.filter(pk=self.user1.pk).update(email=self.reader1.email)
+        sent = Response()
+        sent.status_code = 200
+        sent._content = b'{"id": "test-message"}'
+        with patch('requests.Session.request', return_value=sent) as request:
+            response = self.client.post(reverse('password_reset'), {'email': self.reader1.email})
+        self.assertRedirects(response, reverse('password_reset_done'))
+        call = request.call_args.kwargs
+        self.assertEqual(call['url'], 'https://api.resend.com/emails')
+        self.assertEqual(call['headers']['Authorization'], 'Bearer test-key')
+        payload = json.loads(call['data'])
+        self.assertEqual(payload['to'], [self.reader1.email])
+        self.assertEqual(payload['from'], 'desk@example.com')
+        self.assertIn('/accounts/password-reset/', payload['text'])
+
+    @override_settings(EMAIL_BACKEND='anymail.backends.resend.EmailBackend', ANYMAIL={'RESEND_API_KEY': 'test-key'})
+    def test_resend_failure_is_logged_without_revealing_the_account(self):
+        get_user_model().objects.filter(pk=self.user1.pk).update(email=self.reader1.email)
+        with patch('requests.Session.request', side_effect=RequestsConnectionError('offline')), self.assertLogs('django.contrib.auth', 'ERROR') as logs:
+            response = self.client.post(reverse('password_reset'), {'email': self.reader1.email})
+        self.assertRedirects(response, reverse('password_reset_done'))
+        self.assertNotIn('test-key', ''.join(logs.output))
+        self.assertNotIn('/accounts/password-reset/', ''.join(logs.output))
 
     def test_password_reset_does_not_reveal_unknown_addresses(self):
         response = self.client.post(reverse('password_reset'), {'email': 'nobody@example.com'})

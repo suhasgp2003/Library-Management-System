@@ -50,7 +50,10 @@ SECURE_HSTS_INCLUDE_SUBDOMAINS = env_bool('DJANGO_HSTS_INCLUDE_SUBDOMAINS')
 SECURE_HSTS_PRELOAD = env_bool('DJANGO_HSTS_PRELOAD')
 if env_bool('DJANGO_TRUST_PROXY'):
     SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
-EMAIL_BACKEND = os.getenv('EMAIL_BACKEND', 'django.core.mail.backends.console.EmailBackend')
+# Resend sends over HTTPS, so it also works on hosts that block SMTP.
+RESEND_API_KEY = os.getenv('RESEND_API_KEY', '').strip()
+ANYMAIL = {'RESEND_API_KEY': RESEND_API_KEY, 'REQUESTS_TIMEOUT': 15}
+EMAIL_BACKEND = os.getenv('EMAIL_BACKEND') or ('anymail.backends.resend.EmailBackend' if RESEND_API_KEY else 'django.core.mail.backends.console.EmailBackend')
 EMAIL_HOST = os.getenv('EMAIL_HOST', '')
 EMAIL_PORT = int(os.getenv('EMAIL_PORT', '587'))
 EMAIL_HOST_USER = os.getenv('EMAIL_HOST_USER', '')
@@ -58,6 +61,13 @@ EMAIL_HOST_PASSWORD = os.getenv('EMAIL_HOST_PASSWORD', '')
 EMAIL_USE_TLS = env_bool('EMAIL_USE_TLS', True)
 EMAIL_TIMEOUT = 15
 DEFAULT_FROM_EMAIL = os.getenv('DEFAULT_FROM_EMAIL', 'library@example.com')
+# Django hides errors when DEBUG is false; send them to the host's logs instead.
+LOGGING = {
+    'version': 1,
+    'disable_existing_loggers': False,
+    'handlers': {'console': {'class': 'logging.StreamHandler'}},
+    'loggers': {'django': {'handlers': ['console'], 'level': 'INFO'}},
+}
 LIBRARY_CONTACT_EMAIL = os.getenv('LIBRARY_CONTACT_EMAIL', '').strip()
 LIBRARY_CONTACT_PHONE = os.getenv('LIBRARY_CONTACT_PHONE', '').strip()
 LOAN_DAYS = int(os.getenv('LOAN_DAYS', '14'))
