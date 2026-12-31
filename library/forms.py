@@ -7,6 +7,7 @@ from django.core.validators import MaxValueValidator, MinValueValidator, RegexVa
 from django.db.models import Q
 from django.utils import timezone
 from .models import Book, IssueBook, Reservation, Student
+from .validators import normalise_isbn
 
 class StyledFormMixin:
     def __init__(self, *args, **kwargs):
@@ -21,7 +22,7 @@ class BookForm(StyledFormMixin, forms.ModelForm):
         widgets = {'published_date': forms.DateInput(attrs={'type': 'date'})}
 
     def clean_isbn_number(self):
-        return self.cleaned_data['isbn_number'].replace('-', '').replace(' ', '').upper()
+        return normalise_isbn(self.cleaned_data['isbn_number'])
 
     def clean_quantity(self):
         quantity = self.cleaned_data['quantity']

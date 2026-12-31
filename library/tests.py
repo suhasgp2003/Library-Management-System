@@ -15,9 +15,10 @@ from django.db.models.deletion import ProtectedError
 from django.test import Client, TestCase, TransactionTestCase, override_settings, skipUnlessDBFeature
 from django.urls import reverse
 from django.utils import timezone
+from django.core.cache import cache
 from requests import ConnectionError as RequestsConnectionError, Response
 
-from . import services
+from . import openlibrary, services
 from .forms import BookForm
 from .models import Book, IssueBook, ReminderLog, Reservation, Student
 from .validators import validate_isbn
@@ -169,6 +170,57 @@ class LibraryWorkflowTests(TestCase):
                 validate_isbn(value)
         validate_isbn('978-0-156-78733-8')
         validate_isbn('0-8044-2957-X')
+
+    def isbn_response(self, payload, status=200):
+        response = Response()
+        response.status_code = status
+        response._content = json.dumps(payload).encode()
+        return response
+
+    def lookup_isbn(self, isbn='978-0-13-235088-4'):
+        return self.client.get(reverse('isbn_lookup'), {'isbn': isbn})
+
+    def test_isbn_lookup_returns_details_and_caches_them(self):
+        cache.clear()
+        self.as_staff()
+        record = {'title': 'Clean Code', 'authors': [{'name': 'Robert C. Martin'}, {'name': 'Second Author'}], 'publishers': [{'name': 'Prentice Hall'}], 'publish_date': 'Aug 25, 2015', 'cover': {'medium': 'https://covers.openlibrary.org/b/id/1-M.jpg'}}
+        with patch('library.openlibrary.requests.get', return_value=self.isbn_response({'ISBN:9780132350884': record})) as get:
+            book = self.lookup_isbn().json()['book']
+            self.lookup_isbn('9780132350884')
+        self.assertEqual(get.call_count, 1)
+        self.assertIsNotNone(get.call_args.kwargs['timeout'])
+        self.assertEqual(book, {'title': 'Clean Code', 'author': 'Robert C. Martin, Second Author', 'publisher': 'Prentice Hall', 'published_date': '2015-08-25', 'published_text': 'Aug 25, 2015', 'cover': 'https://covers.openlibrary.org/b/id/1-M.jpg'})
+
+    def test_isbn_lookup_handles_sparse_records_without_inventing_a_date(self):
+        book = openlibrary.parse_book({'title': 'T' * 150, 'publish_date': 'July 2008', 'cover': {'medium': 'https://evil.example/x.jpg'}})
+        self.assertEqual((book['published_date'], book['published_text']), ('', 'July 2008'))
+        self.assertEqual((len(book['title']), book['author'], book['publisher'], book['cover']), (100, '', '', ''))
+
+    def test_isbn_lookup_reports_invalid_missing_and_unavailable(self):
+        cache.clear()
+        self.as_staff()
+        with patch('library.openlibrary.requests.get') as get:
+            self.assertEqual(self.lookup_isbn('123').status_code, 400)
+            get.assert_not_called()
+            get.side_effect = RequestsConnectionError('offline')
+            self.assertEqual(self.lookup_isbn().status_code, 502)
+            get.side_effect = None
+            get.return_value = self.isbn_response([])
+            self.assertEqual(self.lookup_isbn().status_code, 502)
+            get.return_value = self.isbn_response({}, status=503)
+            self.assertEqual(self.lookup_isbn().status_code, 502)
+            get.return_value = self.isbn_response({})
+            self.assertEqual(self.lookup_isbn().status_code, 404)
+
+    def test_isbn_lookup_is_for_librarians_only(self):
+        with patch('library.openlibrary.requests.get') as get:
+            self.assertEqual(self.lookup_isbn().status_code, 302)
+            self.client.force_login(self.user1)
+            self.assertEqual(self.lookup_isbn().status_code, 403)
+            get.assert_not_called()
+        self.as_staff()
+        self.assertContains(self.client.get(reverse('book_add')), 'data-isbn-lookup')
+        self.assertNotContains(self.client.get(reverse('student_add')), 'data-isbn-lookup')
 
     def test_password_reset_works_once_through_emailed_link(self):
         self.assertContains(self.client.get(reverse('login')), reverse('password_reset'))

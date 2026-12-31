@@ -33,6 +33,7 @@ urlpatterns = [
         extra_context={'heading': 'Password updated', 'description': 'You can now sign in with your new password.', 'link_name': 'login', 'link_label': 'Sign in'},
     ), name='password_reset_complete'),
     path('books/', views.books, name='books'),
+    path('books/isbn-lookup/', views.isbn_lookup, name='isbn_lookup'),
     path('books/add/', views.book_edit, name='book_add'),
     path('books/<int:book_id>/edit/', views.book_edit, name='book_edit'),
     path('books/<int:book_id>/archive/', views.book_archive, name='book_archive'),

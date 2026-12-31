@@ -1,7 +1,10 @@
 from django.core.exceptions import ValidationError
 
+def normalise_isbn(value):
+    return value.replace('-', '').replace(' ', '').upper()
+
 def validate_isbn(value):
-    isbn = value.replace('-', '').replace(' ', '').upper()
+    isbn = normalise_isbn(value)
     valid = False
     # isdigit() alone accepts characters such as '²' that int() rejects.
     if not isbn.isascii():

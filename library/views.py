@@ -6,13 +6,15 @@ from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.paginator import Paginator
 from django.db import IntegrityError, transaction
 from django.db.models import Q
+from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
-from django.views.decorators.http import require_http_methods, require_POST
-from . import services
+from django.views.decorators.http import require_GET, require_http_methods, require_POST
+from . import openlibrary, services
 from .access import librarian_required, reader_for
 from .forms import BookForm, IssueForm, RegistrationForm, ReturnForm, StudentForm
 from .models import Book, IssueBook, Reservation, Student
+from .validators import normalise_isbn, validate_isbn
 
 def paginate(request, queryset, size=12):
     page = Paginator(queryset, size).get_page(request.GET.get('page'))
@@ -157,6 +159,22 @@ def book_history(request, book_id):
     return render(request, 'book-history.html', {'book': book, 'history': page, 'page_obj': page, 'page_query': page_query})
 
 @librarian_required
+@require_GET
+def isbn_lookup(request):
+    isbn = normalise_isbn(request.GET.get('isbn', ''))
+    try:
+        validate_isbn(isbn)
+    except ValidationError as error:
+        return JsonResponse({'error': error.messages[0]}, status=400)
+    try:
+        book = openlibrary.lookup(isbn)
+    except openlibrary.LookupUnavailable:
+        return JsonResponse({'error': 'Open Library is not responding. Try again, or enter the details yourself.'}, status=502)
+    if book is None:
+        return JsonResponse({'error': 'Open Library has no record of this ISBN. Enter the details yourself.'}, status=404)
+    return JsonResponse({'book': book})
+
+@librarian_required
 @require_http_methods(['GET', 'POST'])
 def book_edit(request, book_id=None):
     with transaction.atomic():
@@ -170,7 +188,7 @@ def book_edit(request, book_id=None):
                 services.refresh_reservations(book)
                 messages.success(request, 'Book saved. Available copies were calculated from active loans.')
                 return redirect('books')
-    return render(request, 'manage_form.html', {'form': form, 'heading': 'Edit book' if book_id else 'Add a book', 'submit_label': 'Save book'})
+    return render(request, 'manage_form.html', {'form': form, 'heading': 'Edit book' if book_id else 'Add a book', 'submit_label': 'Save book', 'isbn_autofill': True})
 
 @librarian_required
 @require_http_methods(['GET', 'POST'])
